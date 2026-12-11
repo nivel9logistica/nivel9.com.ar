@@ -1,9 +1,13 @@
-// js/motor.js - Lógica interactiva, Sincronización en la Nube (Supabase) y Panel Admin
+// js/motor.js - Lógica interactiva, Sincronización en la Nube (Supabase), Panel Admin y Radar Operativo en Vivo
 const SUPABASE_URL = "https://yfrgqyezynojohqgkxjt.supabase.co";
 const SUPABASE_KEY = "sb_publishable_JAp9zWYr_ugkEkVg0WPI5A_gaA5I0sL";
+const WSP_OPERACIONES_WEB = "5493517046541";
 
 let supabaseClient = null;
 let pestanaActivaActual = "mudanzas";
+let radarCargasWeb = [];
+let radarCamionesWeb = [];
+let radarIntervaloId = null;
 
 document.addEventListener("DOMContentLoaded", async () => {
   // 1. Renderizado rápido inicial con configuración base / caché local
@@ -12,7 +16,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   inicializarVentanasServicios();
   inicializarPanelAdmin();
 
-  // 2. Conectar a Supabase y traer la última versión de la nube para todos los dispositivos
+  // 2. Conectar a Supabase, sincronizar configuración web y encender el Radar Operativo en Vivo
   await inicializarSupabaseYCargarNube();
 });
 
@@ -39,9 +43,15 @@ async function inicializarSupabaseYCargarNube() {
         .maybeSingle();
 
       if (!error && data && data.datos) {
-         fusionarConfiguracion(data.datos);
+        fusionarConfiguracion(data.datos);
         localStorage.setItem("nivel9_custom_config", JSON.stringify(NIVEL9_CONFIG));
         refrescarTodaLaPagina();
+      }
+
+      // Cargar Radar Operativo (Camiones Vacíos + Cargas Disponibles) y refrescar cada 60s
+      await cargarRadarOperativoWeb(false);
+      if (!radarIntervaloId) {
+        radarIntervaloId = setInterval(() => cargarRadarOperativoWeb(false), 60000);
       }
     }
   } catch (e) {
@@ -170,6 +180,7 @@ function vincularEnlacesGlobales() {
   setLink("btn-hero-portal", links.portalPublico);
   setLink("footer-link-portal", links.portalPublico);
   setLink("footer-link-cotizador", links.cotizador);
+  setLink("web-radar-portal-link", links.portalPublico);
 }
 
 function renderizarAccesosPie() {
@@ -182,6 +193,195 @@ function renderizarAccesosPie() {
     </a>
   `).join("");
 }
+
+// =========================================================================
+// RADAR OPERATIVO EN VIVO (VISTAS SEGURAS DE SUPABASE)
+// =========================================================================
+function escHtmlRadar(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatearFechaRadar(fecha) {
+  if (!fecha) return "A coordinar";
+  const s = String(fecha).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const p = s.slice(0, 10).split("-");
+    return `${p[2]}/${p[1]}/${p[0]}`;
+  }
+  return s;
+}
+
+function tiempoRestanteRadar(fechaIso) {
+  if (!fechaIso) return "Disponible ahora";
+  const diffMs = new Date(fechaIso).getTime() - Date.now();
+  if (isNaN(diffMs) || diffMs <= 0) return "Últimos minutos";
+  const totalMin = Math.floor(diffMs / 60000);
+  const hs = Math.floor(totalMin / 60);
+  const min = totalMin % 60;
+  if (hs >= 1) return `Vigente ${hs}h ${min > 0 ? min + "m" : ""}`.trim();
+  return `Vigente ${Math.max(1, min)} min`;
+}
+
+async function cargarRadarOperativoWeb(animar = false) {
+  const seccion = document.getElementById("radar-operativo-vivo");
+  const svgIcon = document.getElementById("web-radar-refresh-svg");
+  if (!seccion || !supabaseClient) return;
+
+  if (animar && svgIcon) svgIcon.classList.add("radar-spin");
+
+  try {
+    const [resCargas, resCamiones] = await Promise.all([
+      supabaseClient.from("v_cargas_publicas").select("*"),
+      supabaseClient.from("v_camiones_vacios_publicos").select("*")
+    ]);
+
+    radarCargasWeb = !resCargas.error && Array.isArray(resCargas.data) ? resCargas.data : [];
+    radarCamionesWeb = !resCamiones.error && Array.isArray(resCamiones.data) ? resCamiones.data : [];
+
+    const totalActivo = radarCargasWeb.length + radarCamionesWeb.length;
+    if (totalActivo === 0) {
+      seccion.style.display = "none";
+      return;
+    }
+
+    seccion.style.display = "block";
+
+    const countCam = document.getElementById("web-count-camiones");
+    const countCar = document.getElementById("web-count-cargas");
+    if (countCam) countCam.textContent = radarCamionesWeb.length;
+    if (countCar) countCar.textContent = radarCargasWeb.length;
+
+    renderizarRadarWeb();
+  } catch (err) {
+    console.warn("No se pudo actualizar el Radar Operativo:", err);
+  } finally {
+    if (svgIcon) setTimeout(() => svgIcon.classList.remove("radar-spin"), 450);
+  }
+}
+
+function renderizarRadarWeb() {
+  const q = (document.getElementById("web-radar-search")?.value || "").trim().toLowerCase();
+  const contCamiones = document.getElementById("web-lista-camiones");
+  const contCargas = document.getElementById("web-lista-cargas");
+
+  const wspIconSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2zm.01 1.67c2.2 0 4.26.86 5.82 2.41a8.17 8.17 0 0 1 2.41 5.83c0 4.54-3.7 8.24-8.24 8.24-1.48 0-2.93-.4-4.2-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.19 8.19 0 0 1-1.26-4.38c0-4.54 3.7-8.24 8.24-8.24z"/></svg>`;
+
+  if (contCamiones) {
+    const camionesFiltrados = radarCamionesWeb.filter((v) => {
+      if (!q) return true;
+      const texto = `${v.codigo_publico} ${v.tipo} ${v.carroceria} ${v.capacidad} ${v.ubicacion_vacio_actual} ${v.destino_preferido_vacio || ""}`.toLowerCase();
+      return texto.includes(q);
+    });
+
+    if (camionesFiltrados.length === 0) {
+      contCamiones.innerHTML = `
+        <div class="radar-empty">
+          <strong>${q ? "Sin camiones que coincidan con la búsqueda" : "Sin camiones vacíos publicados en este instante"}</strong>
+          Consultanos por WhatsApp o reportá tu unidad desde el Portal Público.
+        </div>
+      `;
+    } else {
+      contCamiones.innerHTML = camionesFiltrados.map((v) => {
+        const destinoTxt = v.destino_preferido_vacio || "Abierto / Todo el país";
+        const msgWsp = `Hola Nivel 9, vi en la web el CAMIÓN DISPONIBLE ${v.codigo_publico} (${v.tipo} - ${v.carroceria}) ubicado en ${v.ubicacion_vacio_actual}. Quisiera consultar tarifa y disponibilidad.`;
+        const urlWsp = `https://wa.me/${WSP_OPERACIONES_WEB}?text=${encodeURIComponent(msgWsp)}`;
+
+        return `
+          <article class="radar-card is-truck">
+            <div class="radar-card-top">
+              <span class="radar-code">#${escHtmlRadar(v.codigo_publico)}</span>
+              <span class="radar-tag-vacio">Disponible Ahora</span>
+            </div>
+            <div class="radar-route">
+              ${escHtmlRadar(v.ubicacion_vacio_actual)} <span class="arrow">&rarr;</span> ${escHtmlRadar(destinoTxt)}
+            </div>
+            <div class="radar-meta-grid">
+              <div class="radar-meta-item"><strong>Unidad:</strong> ${escHtmlRadar(v.tipo)}</div>
+              <div class="radar-meta-item"><strong>Carrocería:</strong> ${escHtmlRadar(v.carroceria)}</div>
+              <div class="radar-meta-item"><strong>Capacidad:</strong> ${escHtmlRadar(v.capacidad)}</div>
+              <div class="radar-meta-item"><strong>Vigencia:</strong> ${escHtmlRadar(tiempoRestanteRadar(v.vacio_publicado_hasta))}</div>
+            </div>
+            <div class="radar-card-footer">
+              <div class="radar-tarifa">
+                <small>Contratación Directa</small>
+                <span>Tarifa a Consultar</span>
+              </div>
+              <a href="${urlWsp}" target="_blank" class="radar-wsp-btn">
+                ${wspIconSvg} Consultar Unidad
+              </a>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+  }
+
+  if (contCargas) {
+    const cargasFiltradas = radarCargasWeb.filter((c) => {
+      if (!q) return true;
+      const texto = `${c.codigo_publico} ${c.origen} ${c.destino} ${c.vehiculo} ${c.volumen_peso} ${c.descripcion || ""}`.toLowerCase();
+      return texto.includes(q);
+    });
+
+    if (cargasFiltradas.length === 0) {
+      contCargas.innerHTML = `
+        <div class="radar-empty">
+          <strong>${q ? "Sin cargas que coincidan con la búsqueda" : "Sin cargas públicas abiertas en este instante"}</strong>
+          Solicitá un flete o cotización directa desde el Portal Público o por WhatsApp.
+        </div>
+      `;
+    } else {
+      contCargas.innerHTML = cargasFiltradas.map((c) => {
+        const msgWsp = `Hola Nivel 9, vi en la web la CARGA ${c.codigo_publico}: ${c.origen} -> ${c.destino} (${c.vehiculo || "Unidad"}). Quisiera postularme y consultar tarifa.`;
+        const urlWsp = `https://wa.me/${WSP_OPERACIONES_WEB}?text=${encodeURIComponent(msgWsp)}`;
+        const badgeTop = c.badge_urgencia
+          ? `<span class="radar-tag-urgencia">${escHtmlRadar(c.badge_urgencia)}</span>`
+          : `<span class="radar-time-label">${escHtmlRadar(tiempoRestanteRadar(c.publicado_hasta))}</span>`;
+
+        return `
+          <article class="radar-card">
+            <div class="radar-card-top">
+              <span class="radar-code">#${escHtmlRadar(c.codigo_publico)}</span>
+              ${badgeTop}
+            </div>
+            <div class="radar-route">
+              ${escHtmlRadar(c.origen)} <span class="arrow">&rarr;</span> ${escHtmlRadar(c.destino)}
+            </div>
+            <div class="radar-meta-grid">
+              <div class="radar-meta-item"><strong>Vehículo:</strong> ${escHtmlRadar(c.vehiculo || "Indistinto")}</div>
+              <div class="radar-meta-item"><strong>Carga:</strong> ${escHtmlRadar(c.volumen_peso || "Carga General")}</div>
+              <div class="radar-meta-item"><strong>Fecha:</strong> ${escHtmlRadar(formatearFechaRadar(c.fecha))}</div>
+              <div class="radar-meta-item"><strong>Vigencia:</strong> ${escHtmlRadar(tiempoRestanteRadar(c.publicado_hasta))}</div>
+            </div>
+            ${c.descripcion ? `<div class="radar-desc">${escHtmlRadar(c.descripcion)}</div>` : ""}
+            <div class="radar-card-footer">
+              <div class="radar-tarifa">
+                <small>Condición Comercial</small>
+                <span>${escHtmlRadar(c.tarifa_texto || "Tarifa a Consultar")}</span>
+              </div>
+              <a href="${urlWsp}" target="_blank" class="radar-wsp-btn">
+                ${wspIconSvg} Postularme / Tarifa
+              </a>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+  }
+}
+
+window.filtrarRadarWeb = function() {
+  renderizarRadarWeb();
+};
+
+window.actualizarRadarWeb = function() {
+  cargarRadarOperativoWeb(true);
+};
 
 // PESTAÑAS Y VENTANAS DE SERVICIOS (FOTOS LIMPIAS SIN TÍTULOS)
 function renderizarPestanas() {

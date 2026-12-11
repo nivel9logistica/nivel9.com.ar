@@ -558,6 +558,87 @@
     </div>
   </main>
 
+
+  <!-- RADAR OPERATIVO EN VIVO (SINCRONIZADO CON ERP Y PORTAL PÚBLICO) -->
+  <section id="radar-operativo-vivo" class="live-radar-section" style="display: none;">
+    <div class="live-radar-shell">
+      <div class="live-radar-header">
+        <div class="live-radar-heading">
+          <div class="section-tag" style="display: inline-flex; align-items: center; gap: 8px;">
+            <span class="radar-live-dot"></span> DISPONIBILIDAD EN TIEMPO REAL
+          </div>
+          <h2 class="section-title" style="text-align: left; margin-top: 4px;">Radar Operativo en Vivo</h2>
+          <p class="section-desc" style="text-align: left;">Unidades vacías en ruta y cargas vigentes coordinadas por Operaciones Nivel 9.</p>
+        </div>
+
+        <div class="live-radar-controls">
+          <input
+            type="text"
+            id="web-radar-search"
+            class="radar-search-input"
+            placeholder="Filtrar por ciudad, ruta o vehículo..."
+            oninput="filtrarRadarWeb()"
+          />
+          <button type="button" class="radar-refresh-btn" onclick="actualizarRadarWeb()" title="Actualizar ahora">
+            <svg id="web-radar-refresh-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span>Actualizar</span>
+          </button>
+          <a id="web-radar-portal-link" href="https://nivel9logistica.github.io/portal-publico.html/" target="_blank" class="btn-outline radar-portal-btn">
+            Publicar Carga / Vacío
+          </a>
+        </div>
+      </div>
+
+      <div class="radar-split-grid">
+        <!-- CUADRO IZQUIERDO: CAMIONES DISPONIBLES -->
+        <div class="radar-panel radar-panel-camiones">
+          <div class="radar-panel-header">
+            <div class="radar-panel-title">
+              <span class="radar-icon-badge green">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <rect x="1" y="3" width="15" height="13" rx="1"></rect>
+                  <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+                  <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                  <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                </svg>
+              </span>
+              <div>
+                <h3>Camiones Disponibles</h3>
+                <small>Unidades vacías listas para cargar</small>
+              </div>
+            </div>
+            <span class="radar-count-pill green" id="web-count-camiones">0</span>
+          </div>
+          <div class="radar-list" id="web-lista-camiones"></div>
+        </div>
+
+        <!-- CUADRO DERECHO: CARGAS DISPONIBLES -->
+        <div class="radar-panel radar-panel-cargas">
+          <div class="radar-panel-header">
+            <div class="radar-panel-title">
+              <span class="radar-icon-badge orange">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+                  <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
+                  <line x1="12" y1="22.08" x2="12" y2="12"></line>
+                </svg>
+              </span>
+              <div>
+                <h3>Cargas Disponibles</h3>
+                <small>Viajes vigentes — Tarifa a Consultar</small>
+              </div>
+            </div>
+            <span class="radar-count-pill orange" id="web-count-cargas">0</span>
+          </div>
+          <div class="radar-list" id="web-lista-cargas"></div>
+        </div>
+      </div>
+    </div>
+  </section>
   <!-- CENTRO DE CONTROL: VENTANAS INTERACTIVAS -->
   <section class="control-center">
     <div class="section-header">
